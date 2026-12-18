@@ -24,7 +24,7 @@ class WideZones : ApplicationContext {
  static string path=Path.Combine(Application.StartupPath,"layout.txt");
  static int left=25,middle=50;
  HashSet<IntPtr> previous=new HashSet<IntPtr>();
- class Move {public Rectangle target;public int attempts,passes;}
+ class Move {public Rectangle target,area;public int? originalLeft;public int attempts,passes;}
  Dictionary<IntPtr,Move> pending=new Dictionary<IntPtr,Move>();
  NotifyIcon tray=new NotifyIcon();
  System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
@@ -72,7 +72,7 @@ class WideZones : ApplicationContext {
    int style=GetWindowLong(h,-16);
    if((style&0x00C40000)!=0x00C40000 || (GetWindowLong(h,-20)&0x80)!=0)return true;
    Screen screen=Screen.FromHandle(h);Rectangle area=screen.WorkingArea,full=screen.Bounds;
-   if(!screen.Primary || full.Width<2*full.Height)return true;
+   if(full.Width<2*full.Height)return true;
    R r;if(!GetWindowRect(h,out r))return true;
    if(r.l==full.Left&&r.r==full.Right&&r.t==full.Top&&r.b==full.Bottom && area!=full)return true;
    Placement p=new Placement();p.size=Marshal.SizeOf(p);
@@ -80,7 +80,7 @@ class WideZones : ApplicationContext {
    int x=(p.normal.l+p.normal.r)/2+area.Left-full.Left;
    int one=area.Left+area.Width*left/100,two=area.Left+area.Width*(left+middle)/100;
    int start=x<one?area.Left:x<two?one:two,end=x<one?one:x<two?two:area.Right;
-   if(ShowWindowAsync(h,9))pending[h]=new Move{target=Rectangle.FromLTRB(start,area.Top,end,area.Bottom)};
+   if(ShowWindowAsync(h,9))pending[h]=new Move{area=area,originalLeft=x>=one && x<two?(int?)(p.normal.l+area.Left-full.Left):null,target=Rectangle.FromLTRB(start,area.Top,end,area.Bottom)};
    return true;
   },IntPtr.Zero);
   previous=current;
@@ -92,9 +92,13 @@ class WideZones : ApplicationContext {
    Rectangle a=move.target;R raw,visible;
    int l=0,t=0,r=0,b=0;
    if(GetWindowRect(h,out raw)&&DwmGetWindowAttribute(h,9,out visible,16)==0){
-    if(visible.l==a.Left && visible.t==a.Top && visible.r==a.Right && visible.b==a.Bottom){pending.Remove(h);continue;}
+    if(!move.originalLeft.HasValue && visible.l==a.Left && visible.t==a.Top && visible.r==a.Right && visible.b==a.Bottom){pending.Remove(h);continue;}
     l=visible.l-raw.l;t=visible.t-raw.t;r=raw.r-visible.r;b=raw.b-visible.b;
     if(l<0||t<0||r<0||b<0||Math.Max(Math.Max(l,t),Math.Max(r,b))>32)l=t=r=b=0;
+   }
+   // WINDOWPLACEMENT includes the invisible resize border. Keep the visible left edge.
+   if(move.originalLeft.HasValue){
+    a.X=Math.Max(move.area.Left,Math.Min(move.originalLeft.Value+l,move.area.Right-a.Width));
    }
    SetWindowPos(h,IntPtr.Zero,a.Left-l,a.Top-t,a.Width+l+r,a.Height+t+b,0x4014);
   }
